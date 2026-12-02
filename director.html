@@ -1,0 +1,557 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Director</title>
+<link rel="icon" href="/assets/elior.png">
+<style>
+  :root {
+    --bg: #101216; --panel: #181b21; --field: #232831; --line: #303641;
+    --text: #eceff4; --dim: #9aa3b2; --tally: #ff3b30; --ok: #4cd08a; --amber: #e2a93b; --focus: #7fb0ff;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    display: flex; flex-direction: column; min-height: 100dvh; background: var(--bg); color: var(--text);
+    font: 15px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  button, input, select { font: inherit; color: inherit; }
+  :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+  header { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding: 14px 20px; border-bottom: 1px solid var(--line); }
+  h1 { font-size: 18px; margin: 0; letter-spacing: .02em; }
+  .grow { flex: 1; }
+  .pill { display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px; border-radius: 999px; background: var(--field); font-size: 13px; color: var(--dim); }
+  .pill i { width: 9px; height: 9px; border-radius: 50%; background: #6b7380; }
+  .pill.on { color: var(--text); } .pill.on i { background: var(--ok); }
+  .meter { width: 120px; height: 8px; border-radius: 4px; background: var(--field); overflow: hidden; }
+  .meter div { height: 100%; width: 0; background: var(--ok); transition: width .06s; }
+
+  button.btn { min-height: 40px; padding: 0 16px; border-radius: 10px; border: 1px solid var(--line); background: var(--field); font-weight: 600; cursor: pointer; }
+  button.btn.primary { background: #fff; color: #000; border-color: #fff; }
+  button.btn:disabled { opacity: .45; cursor: not-allowed; }
+
+  .layout { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 0; min-height: 0; }
+  main { padding: 20px; overflow: auto; }
+  aside { border-left: 1px solid var(--line); padding: 16px; overflow: auto; background: var(--panel); }
+  aside h2, main h2 { margin: 0 0 10px; font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); }
+  @media (max-width: 860px) { .layout { grid-template-columns: 1fr; } aside { border-left: 0; border-top: 1px solid var(--line); } }
+
+  .grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px; display: grid; gap: 12px; }
+  .card.live { border-color: #ff3b3088; }
+  .card.onair { box-shadow: 0 0 0 2px var(--tally); }
+  .card.talking { box-shadow: 0 0 0 2px var(--ok); }
+  .card .head { display: flex; align-items: center; gap: 10px; }
+  .card .name { font-size: 18px; font-weight: 700; }
+  .card .key { font-size: 12px; color: var(--dim); border: 1px solid var(--line); border-radius: 6px; padding: 0 6px; }
+  .state { margin-left: auto; font-size: 12px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; padding: 3px 10px; border-radius: 999px; background: var(--field); color: var(--dim); }
+  .card.live .state { background: var(--tally); color: #fff; }
+  .meta { display: flex; gap: 14px; font-size: 13px; color: var(--dim); }
+  .meta span::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: #6b7380; }
+  .meta .link-connected::before { background: var(--ok); }
+  .meta .link-connecting::before { background: var(--amber); }
+  .row { display: flex; gap: 8px; }
+  .row .btn { flex: 1; }
+  .talk { min-height: 56px; font-size: 16px; user-select: none; -webkit-user-select: none; touch-action: none; }
+  .talk.active { background: var(--ok); color: #000; border-color: var(--ok); }
+  .air[aria-pressed="true"] { background: var(--tally); border-color: var(--tally); color: #fff; }
+  .empty { color: var(--dim); padding: 30px 0; }
+
+  .composer { display: grid; gap: 10px; }
+  .composer label { display: grid; gap: 4px; font-size: 12px; color: var(--dim); }
+  .composer select, .composer input[type="text"] { width: 100%; min-height: 42px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--field); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chips button { min-height: 34px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--field); cursor: pointer; font-size: 13px; }
+  .composer label.check, .check { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--text); }
+  .check input { width: 18px; height: 18px; accent-color: var(--tally); }
+  .log { list-style: none; margin: 18px 0 0; padding: 0; display: grid; gap: 8px; }
+  .log li { background: var(--field); border-radius: 10px; padding: 8px 12px; font-size: 14px; overflow-wrap: anywhere; }
+  .log li.reply { border-left: 4px solid var(--ok); }
+  .log li.urgent { border-left: 4px solid var(--tally); }
+  .log small { display: block; color: var(--dim); font-size: 12px; }
+
+  .bar { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 12px; }
+  .bar h2 { margin: 0; }
+  .toggle { display: inline-flex; align-items: center; gap: 10px; font-size: 14px; color: var(--dim); }
+  .switch { position: relative; width: 46px; height: 26px; flex: none; }
+  .switch input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; z-index: 1; }
+  .switch span { position: absolute; inset: 0; border-radius: 999px; background: var(--field); border: 1px solid var(--line); transition: background .15s; }
+  .switch span::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: transform .15s; }
+  .switch input:checked + span { background: var(--ok); border-color: var(--ok); }
+  .switch input:checked + span::after { transform: translateX(20px); }
+  .switch input:focus-visible + span { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+  .view { position: relative; aspect-ratio: 16 / 9; background: #000; border-radius: 10px; overflow: hidden; }
+  .view video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
+  .view .ph { position: absolute; inset: 0; display: grid; place-items: center; color: var(--dim); font-size: 14px; pointer-events: none; }
+  .view .res { position: absolute; top: 8px; left: 8px; font-size: 12px; background: rgba(0,0,0,.6); padding: 1px 8px; border-radius: 999px; font-variant-numeric: tabular-nums; }
+  .view .res:empty { display: none; }
+  .view .vbtns { position: absolute; right: 8px; bottom: 8px; display: flex; gap: 6px; }
+  .mini { min-height: 30px; padding: 0 10px; border-radius: 8px; border: 1px solid rgba(255,255,255,.25); background: rgba(0,0,0,.6); font-size: 12px; font-weight: 600; cursor: pointer; }
+  .mini[aria-pressed="true"] { background: #fff; color: #000; }
+  .card.onair .view { outline: 3px solid var(--tally); outline-offset: -3px; }
+
+  dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 14px; padding: 0; width: min(720px, 94vw); max-height: 90dvh; }
+  dialog::backdrop { background: rgba(0,0,0,.65); }
+  .dlg { padding: 18px 20px 20px; display: grid; gap: 14px; }
+  .dlg .dh { display: flex; align-items: center; justify-content: space-between; }
+  .dlg h2 { margin: 0; font-size: 18px; text-transform: none; letter-spacing: 0; color: var(--text); }
+  .dlg input[type="text"] { width: 100%; min-height: 42px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--field); }
+  .field { display: grid; gap: 4px; font-size: 12px; color: var(--dim); }
+  .opts { display: flex; gap: 18px; flex-wrap: wrap; }
+  .lrow { background: var(--field); border-radius: 12px; padding: 12px; display: grid; gap: 8px; }
+  .lrow .top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .lrow .nm { font-weight: 700; font-size: 16px; }
+  .lrow .tag { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; padding: 2px 8px; border-radius: 999px; background: #2e343d; color: var(--dim); }
+  .lrow .tag.on { background: var(--ok); color: #000; }
+  .lrow .url { font-size: 12px; color: var(--dim); overflow-wrap: anywhere; user-select: all; }
+  .lrow .btns { display: flex; gap: 8px; flex-wrap: wrap; margin-left: auto; }
+  .lrow .btn { min-height: 34px; padding: 0 12px; font-size: 13px; }
+  .addrow { display: flex; gap: 8px; }
+  .help { color: var(--dim); font-size: 13px; margin: 0; }
+</style>
+<link rel="stylesheet" href="/assets/elior.css">
+</head>
+<body class="grid-bg">
+<header>
+  <h1><span class="wm">ELI<img src="/assets/elior-mark.svg" alt="O">R</span><small>Director</small></h1>
+  <span class="pill" id="linkPill"><i></i><span id="linkText">Connecting…</span></span>
+  <span class="grow"></span>
+  <span class="pill" id="icPill"><i></i><span id="icText">Intercom off</span></span>
+  <div class="meter" title="Your microphone level"><div id="meterBar"></div></div>
+  <button class="btn primary" id="arm" type="button">Connect intercom</button>
+</header>
+
+<div class="layout">
+  <main>
+    <div class="bar">
+      <h2>Cameras</h2>
+      <span class="grow"></span>
+      <label class="toggle">Live previews
+        <span class="switch"><input type="checkbox" id="previewsOn" checked><span></span></span>
+      </label>
+      <button class="btn" id="openLinks" type="button">Output links</button>
+    </div>
+    <div class="grid" id="grid"></div>
+    <p class="empty" id="empty">No cameras connected yet. Open the sender page on a phone.</p>
+    <p class="help" style="margin-top:18px">
+      Hold <b>Space</b> to talk to all cameras, or hold <b>1–9</b> to talk to one camera.
+      Your microphone only goes to the camera operators' earphones. It never enters the video feed.
+    </p>
+  </main>
+
+  <aside>
+    <div class="composer">
+      <h2>Message</h2>
+      <label>To
+        <select id="target"><option value="cams">All cameras</option></select>
+      </label>
+      <div class="chips" id="presets"></div>
+      <form id="form" class="composer">
+        <input type="text" id="text" placeholder="Type a message…" maxlength="200" autocomplete="off" aria-label="Message">
+        <label class="check"><input type="checkbox" id="urgent"> Urgent (red, stays until answered)</label>
+        <div class="row"><button class="btn primary" type="submit">Send</button><button class="btn" type="button" id="allOff">All off air</button></div>
+      </form>
+      <label class="check"><input type="checkbox" id="latch"> Latch talk buttons (click on, click off)</label>
+    </div>
+    <ul class="log" id="log" aria-live="polite"></ul>
+  </aside>
+</div>
+
+<dialog id="linksDlg" aria-labelledby="ldTitle">
+  <div class="dlg">
+    <div class="dh"><h2 id="ldTitle">Output links</h2><button class="btn" id="closeLinks" type="button">Close</button></div>
+    <p class="help">Each camera gets its own link. In OBS, add a <b>Browser Source</b>, paste the camera's OBS link, set 1920×1080, then send it out as NDI with the Dedicated NDI Output filter. The links work on any PC on this network.</p>
+    <label class="field">This PC's address on your network
+      <input type="text" id="hostIn" autocomplete="off" spellcheck="false" aria-label="This PC's address on your network">
+    </label>
+    <div class="opts">
+      <label class="check"><input type="checkbox" id="optClean" checked> Clean output (no controls, transparent background)</label>
+      <label class="check"><input type="checkbox" id="optAudio"> Include audio</label>
+    </div>
+    <div id="linkRows" style="display:grid;gap:10px"></div>
+    <div class="addrow"><input type="text" id="addName" placeholder="Add a camera name to plan ahead, e.g. cam3" maxlength="24" autocomplete="off" aria-label="Camera name to add"><button class="btn" id="addBtn" type="button">Add</button></div>
+    <div class="row"><button class="btn" id="copyAll" type="button">Copy all OBS links</button></div>
+  </div>
+</dialog>
+
+<script>
+const $ = id => document.getElementById(id);
+const myId = (() => {
+  let v = sessionStorage.getItem('ndicam-dir');
+  if (!v) { v = 'd' + Math.random().toString(36).slice(2, 10); sessionStorage.setItem('ndicam-dir', v); }
+  return v;
+})();
+const timeNow = () => new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+const esc = s => String(s);
+
+let roster = [];                    // everyone online
+const cards = new Map();            // cam id -> {el, ...}
+const links = new Map();            // cam id -> {pc, track, state}
+const onAir = new Map();            // cam id -> bool
+const talking = new Set();          // cam ids currently being talked to
+let micStream = null, armed = false, es = null;
+
+/* ---------- server link ---------- */
+function api(to, type, data) {
+  return fetch('/api/send', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ from: myId, to, type, data: data || {} }) }).catch(() => {});
+}
+function openEvents() {
+  es = new EventSource('/api/events?id=' + myId + '&role=director');
+  es.onopen = () => { $('linkPill').classList.add('on'); $('linkText').textContent = 'Server connected'; };
+  es.onerror = () => { $('linkPill').classList.remove('on'); $('linkText').textContent = 'Reconnecting…'; };
+  es.addEventListener('roster', e => { roster = JSON.parse(e.data); render(); syncLinks(); });
+  es.addEventListener('msg', e => onMsg(JSON.parse(e.data)));
+}
+function onMsg(m) {
+  const d = m.data || {};
+  if (m.type === 'reply') addLog(m.from.cam, d.text, 'reply');
+  else if (m.type === 'rtc-answer') {
+    const l = links.get(m.from.id);
+    if (l && l.pc.signalingState === 'have-local-offer') l.pc.setRemoteDescription({ type: 'answer', sdp: d.sdp }).catch(() => {});
+  }
+}
+function addLog(who, text, cls) {
+  const li = document.createElement('li'); if (cls) li.className = cls;
+  const s = document.createElement('small'); s.textContent = who + ' · ' + timeNow();
+  li.append(s, document.createTextNode(text));
+  $('log').prepend(li); while ($('log').children.length > 60) $('log').lastChild.remove();
+}
+
+/* ---------- camera cards ---------- */
+const camsNow = () => roster.filter(r => r.role === 'cam');
+function labelFor(c, list) {
+  const same = list.filter(x => x.cam === c.cam);
+  return same.length > 1 ? c.cam + ' (' + (same.indexOf(c) + 1) + ')' : c.cam;
+}
+function render() {
+  const cams = camsNow();
+  $('empty').hidden = cams.length > 0;
+  const seen = new Set();
+  cams.forEach((c, i) => {
+    seen.add(c.id);
+    let k = cards.get(c.id);
+    if (!k) { k = makeCard(c); cards.set(c.id, k); $('grid').appendChild(k.el); }
+    k.index = i + 1;
+    const live = !!(c.status && c.status.live);
+    k.el.classList.toggle('live', live);
+    k.camName = c.cam;
+    k.el.querySelector('.name').textContent = labelFor(c, cams);
+    k.el.querySelector('.key').textContent = i < 9 ? String(i + 1) : '';
+    k.el.querySelector('.key').hidden = i >= 9;
+    k.el.querySelector('.state').textContent = live ? 'Live' : 'Ready';
+    const b = c.status && c.status.battery;
+    k.el.querySelector('.bat').textContent = b != null ? 'Battery ' + b + '%' : 'Battery n/a';
+    const st = links.get(c.id);
+    const ic = k.el.querySelector('.ic');
+    ic.className = 'ic' + (st ? (st.state === 'connected' ? ' link-connected' : ' link-connecting') : '');
+    ic.textContent = st ? (st.state === 'connected' ? 'Intercom linked' : 'Intercom linking…') : 'Intercom off';
+    k.el.classList.toggle('onair', !!onAir.get(c.id));
+    k.el.querySelector('.air').setAttribute('aria-pressed', !!onAir.get(c.id));
+    k.el.classList.toggle('talking', talking.has(c.id));
+    k.el.querySelector('.talk').classList.toggle('active', talking.has(c.id));
+    if (!previews.has(c.id)) { k.ph.hidden = false; k.ph.textContent = !previewsOn ? 'Previews off' : live ? 'Connecting…' : 'Not live'; }
+  });
+  for (const [id, k] of cards) if (!seen.has(id)) { stopPreview(id); k.el.remove(); cards.delete(id); talking.delete(id); onAir.delete(id); }
+  // target dropdown
+  const sel = $('target'), keep = sel.value;
+  sel.innerHTML = '<option value="cams">All cameras</option>';
+  cams.forEach(c => { const o = document.createElement('option'); o.value = c.id; o.textContent = labelFor(c, cams); sel.appendChild(o); });
+  sel.value = [...sel.options].some(o => o.value === keep) ? keep : 'cams';
+  syncPreviews();
+  if ($('linksDlg').open) renderLinks();
+}
+function makeCard(c) {
+  const el = document.createElement('article'); el.className = 'card';
+  el.innerHTML = `
+    <div class="view">
+      <video muted playsinline autoplay></video>
+      <div class="ph">Not live</div>
+      <span class="res"></span>
+      <div class="vbtns"><button class="mini snd" type="button" aria-pressed="false">Sound</button><button class="mini full" type="button">Full screen</button></div>
+    </div>
+    <div class="head"><span class="name"></span><span class="key"></span><span class="state">Ready</span></div>
+    <div class="meta"><span class="bat"></span><span class="ic">Intercom off</span></div>
+    <button class="btn talk" type="button">Hold to talk</button>
+    <div class="row">
+      <button class="btn air" type="button" aria-pressed="false">On air</button>
+      <button class="btn msg" type="button">Message</button>
+      <button class="btn lnk" type="button">OBS link</button>
+    </div>`;
+  const k = { el, index: 0, video: el.querySelector('video'), ph: el.querySelector('.ph'), res: el.querySelector('.res'), camName: c.cam };
+  k.video.addEventListener('playing', () => k.ph.hidden = true);
+  k.video.addEventListener('resize', () => { k.res.textContent = k.video.videoHeight ? k.video.videoHeight + 'p' : ''; });
+  const snd = el.querySelector('.snd');
+  snd.onclick = () => { k.video.muted = !k.video.muted; snd.setAttribute('aria-pressed', !k.video.muted); };
+  const fs = () => { (k.video.requestFullscreen || k.video.webkitRequestFullscreen || (() => {})).call(k.video); };
+  el.querySelector('.full').onclick = fs; el.querySelector('.view').ondblclick = fs;
+  const lnk = el.querySelector('.lnk');
+  lnk.onclick = async () => {
+    const ok = await copyText(obsLink(k.camName));
+    lnk.textContent = ok ? 'Copied' : 'Copy failed'; setTimeout(() => lnk.textContent = 'OBS link', 1400);
+  };
+  const talk = el.querySelector('.talk');
+  bindTalk(talk, () => [c.id]);
+  el.querySelector('.air').onclick = () => setAir(c.id, !onAir.get(c.id));
+  el.querySelector('.msg').onclick = () => { $('target').value = c.id; $('text').focus(); };
+  return k;
+}
+function setAir(id, on) { onAir.set(id, on); api(id, 'tally', { on }); render(); }
+$('allOff').onclick = () => { camsNow().forEach(c => { if (onAir.get(c.id)) setAir(c.id, false); }); };
+
+/* ---------- messages ---------- */
+['Stand by', "You're live", 'Zoom in', 'Zoom out', 'Hold steady', 'Re-frame', 'Wrap up'].forEach(t => {
+  const b = document.createElement('button'); b.type = 'button'; b.textContent = t;
+  b.onclick = () => sendText(t, false); $('presets').appendChild(b);
+});
+function sendText(text, urgent) {
+  if (!text) return;
+  const to = $('target').value, cams = camsNow();
+  api(to, 'text', { text, urgent, id: Date.now().toString(36) });
+  const who = to === 'cams' ? 'You → all' : 'You → ' + labelFor(cams.find(c => c.id === to) || { cam: '?' }, cams);
+  addLog(who, text, urgent ? 'urgent' : '');
+}
+$('form').onsubmit = e => { e.preventDefault(); sendText($('text').value.trim(), $('urgent').checked); $('text').value = ''; $('urgent').checked = false; };
+
+
+/* ---------- live previews (the same feed OBS gets, pulled from MediaMTX) ---------- */
+let previewsOn = localStorage.getItem('ndicam-previews') !== '0';
+$('previewsOn').checked = previewsOn;
+$('previewsOn').onchange = e => { previewsOn = e.target.checked; localStorage.setItem('ndicam-previews', previewsOn ? '1' : '0'); render(); };
+const previews = new Map();           // cam id -> { pc, name, my, timer }
+
+function syncPreviews() {
+  const cams = camsNow(), ids = new Set(cams.map(c => c.id));
+  cams.forEach(c => {
+    const p = previews.get(c.id), want = previewsOn && c.status && c.status.live;
+    if (want) { if (!p || p.name !== c.cam) { stopPreview(c.id); startPreview(c); } }
+    else if (p) stopPreview(c.id);
+  });
+  for (const id of [...previews.keys()]) if (!ids.has(id)) stopPreview(id);
+}
+function startPreview(c) { previews.set(c.id, { pc: null, name: c.cam, my: 0, timer: null }); connectPreview(c.id); }
+function closePreviewPc(e) {
+  clearTimeout(e.timer);
+  if (e.pc) { e.pc.onconnectionstatechange = null; e.pc.ontrack = null; try { e.pc.close(); } catch {} e.pc = null; }
+}
+function stopPreview(id) {
+  const e = previews.get(id); if (!e) return;
+  e.my++; closePreviewPc(e); previews.delete(id);
+  const k = cards.get(id);
+  if (k) { k.video.srcObject = null; k.res.textContent = ''; k.ph.hidden = false; k.ph.textContent = previewsOn ? 'Not live' : 'Previews off'; }
+}
+async function connectPreview(id) {
+  const e = previews.get(id), k = cards.get(id);
+  if (!e || !k) return;
+  closePreviewPc(e);
+  const my = ++e.my;
+  k.ph.hidden = false; k.ph.textContent = 'Connecting…';
+  const retry = ms => { clearTimeout(e.timer); e.timer = setTimeout(() => { if (previews.get(id) === e && e.my === my) connectPreview(id); }, ms); };
+  const p = new RTCPeerConnection({ iceServers: [] });          // local network only
+  e.pc = p;
+  p.addTransceiver('video', { direction: 'recvonly' });
+  p.addTransceiver('audio', { direction: 'recvonly' });
+  p.ontrack = ev => {
+    try { ev.receiver.jitterBufferTarget = 0; } catch {}           // lowest delay
+    try { ev.receiver.playoutDelayHint = 0; } catch {}
+    if (k.video.srcObject !== ev.streams[0]) k.video.srcObject = ev.streams[0];
+    k.video.play().catch(() => {});
+  };
+  p.onconnectionstatechange = () => {
+    if (e.my !== my) return;
+    const s = p.connectionState;
+    if (s === 'failed' || s === 'closed') retry(1000);
+    if (s === 'disconnected') retry(3000);
+  };
+  try {
+    await p.setLocalDescription(await p.createOffer());
+    await waitIce(p, 2000);
+    if (e.my !== my) return;
+    const r = await fetch('/rtc/' + encodeURIComponent(e.name) + '/whep', { method: 'POST', headers: { 'Content-Type': 'application/sdp' }, body: p.localDescription.sdp });
+    if (e.my !== my) return;
+    if (r.status === 404) return retry(1500);                      // phone hasn't finished publishing yet
+    if (!r.ok) throw new Error('status ' + r.status);
+    await p.setRemoteDescription({ type: 'answer', sdp: await r.text() });
+  } catch (err) { if (e.my === my) retry(2000); }
+}
+
+/* ---------- output links for OBS (and phone links) ---------- */
+let info = { ip: location.hostname, httpPort: 8080, httpsPort: 8443, https: false };
+const store = { get: (k, d) => { try { const v = localStorage.getItem('ndicam-' + k); return v == null ? d : v; } catch { return d; } },
+                set: (k, v) => { try { localStorage.setItem('ndicam-' + k, v); } catch {} } };
+fetch('/api/info').then(r => r.json()).then(i => { info = i; if (!$('hostIn').value) $('hostIn').value = store.get('host', '') || i.ip; }).catch(() => {});
+$('hostIn').value = store.get('host', '');
+$('optClean').checked = store.get('clean', '1') === '1';
+$('optAudio').checked = store.get('audio', '0') === '1';
+let extraNames = (() => { try { return JSON.parse(store.get('names', '[]')); } catch { return []; } })();
+
+const host = () => $('hostIn').value.trim() || info.ip || location.hostname;
+function obsLink(name) {
+  const clean = $('optClean').checked ? '&ui=0' : '', audio = $('optAudio').checked ? '&audio=1' : '';
+  return 'http://' + host() + ':' + info.httpPort + '/receiver.html?cam=' + encodeURIComponent(name) + clean + audio;
+}
+const phoneLink = name => 'https://' + host() + ':' + info.httpsPort + '/sender.html?cam=' + encodeURIComponent(name);
+
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch {}
+  try {                                                             // fallback for non-secure pages
+    const t = document.createElement('textarea'); t.value = text; t.style.position = 'fixed'; t.style.opacity = '0';
+    document.body.appendChild(t); t.select(); const ok = document.execCommand('copy'); t.remove(); return ok;
+  } catch { return false; }
+}
+function flash(btn, label) { const old = btn.dataset.old || btn.textContent; btn.dataset.old = old; btn.textContent = label; setTimeout(() => btn.textContent = old, 1400); }
+
+function linkNames() {
+  const online = new Map();
+  camsNow().forEach(c => online.set(c.cam, !!(c.status && c.status.live) ? 'live' : 'online'));
+  const names = new Set([...online.keys(), ...extraNames]);
+  return [...names].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).map(n => ({ name: n, state: online.get(n) || 'planned' }));
+}
+function renderLinks() {
+  const box = $('linkRows'); box.innerHTML = '';
+  const rows = linkNames();
+  if (!rows.length) { const p = document.createElement('p'); p.className = 'help'; p.textContent = 'No cameras yet. Add a name below, or open the sender page on a phone.'; box.appendChild(p); }
+  rows.forEach(r => {
+    const row = document.createElement('div'); row.className = 'lrow';
+    const top = document.createElement('div'); top.className = 'top';
+    const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = r.name;
+    const tag = document.createElement('span'); tag.className = 'tag' + (r.state === 'live' ? ' on' : ''); tag.textContent = r.state === 'live' ? 'Live' : r.state === 'online' ? 'Connected' : 'Not connected';
+    const btns = document.createElement('div'); btns.className = 'btns';
+    const mk = (label, fn) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn'; b.textContent = label; b.onclick = () => fn(b); return b; };
+    btns.append(
+      mk('Copy OBS link', async b => flash(b, (await copyText(obsLink(r.name))) ? 'Copied' : 'Copy failed')),
+      mk('Open', () => window.open(obsLink(r.name).replace('&ui=0', ''), '_blank')),
+    );
+    if (info.https) btns.append(mk('Copy phone link', async b => flash(b, (await copyText(phoneLink(r.name))) ? 'Copied' : 'Copy failed')));
+    if (r.state === 'planned') btns.append(mk('Remove', () => { extraNames = extraNames.filter(n => n !== r.name); store.set('names', JSON.stringify(extraNames)); renderLinks(); }));
+    top.append(nm, tag, btns);
+    const url = document.createElement('div'); url.className = 'url'; url.textContent = obsLink(r.name);
+    row.append(top, url); box.appendChild(row);
+  });
+}
+$('openLinks').onclick = () => { renderLinks(); $('linksDlg').showModal(); };
+$('closeLinks').onclick = () => $('linksDlg').close();
+$('linksDlg').addEventListener('click', e => { if (e.target === $('linksDlg')) $('linksDlg').close(); });
+['hostIn', 'optClean', 'optAudio'].forEach(id => $(id).addEventListener('input', () => {
+  store.set('host', $('hostIn').value.trim()); store.set('clean', $('optClean').checked ? '1' : '0'); store.set('audio', $('optAudio').checked ? '1' : '0'); renderLinks();
+}));
+function addName() {
+  const n = $('addName').value.replace(/[^a-zA-Z0-9_-]/g, '');
+  if (n && !extraNames.includes(n)) { extraNames.push(n); store.set('names', JSON.stringify(extraNames)); }
+  $('addName').value = ''; renderLinks();
+}
+$('addBtn').onclick = addName;
+$('addName').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); addName(); } });
+$('copyAll').onclick = async e => {
+  const text = linkNames().map(r => r.name + ': ' + obsLink(r.name)).join('\n');
+  flash(e.target, (await copyText(text)) ? 'Copied' : 'Copy failed');
+};
+
+/* ---------- intercom (separate audio-only WebRTC links, one per camera) ---------- */
+function waitIce(p, ms = 2500) {
+  return new Promise(res => {
+    if (p.iceGatheringState === 'complete') return res();
+    const done = () => { p.removeEventListener('icegatheringstatechange', check); res(); };
+    const check = () => { if (p.iceGatheringState === 'complete') done(); };
+    p.addEventListener('icegatheringstatechange', check); setTimeout(done, ms);
+  });
+}
+$('arm').onclick = async () => {
+  if (armed) return;
+  if (!navigator.mediaDevices?.getUserMedia) { addLog('System', 'The microphone needs a secure page. Open this page as http://localhost:8080/director.html on the PC.', 'urgent'); return; }
+  try {
+    micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false });
+  } catch (e) { addLog('System', 'Microphone blocked: ' + e.message, 'urgent'); return; }
+  armed = true; $('arm').disabled = true; $('arm').textContent = 'Intercom connected';
+  $('icPill').classList.add('on'); $('icText').textContent = 'Mic ready';
+  startMeter(micStream); syncLinks();
+};
+function syncLinks() {
+  if (!armed) return;
+  const cams = camsNow(), ids = new Set(cams.map(c => c.id));
+  cams.forEach(c => { if (!links.has(c.id)) { linkCam(c.id); if (onAir.get(c.id)) api(c.id, 'tally', { on: true }); } });
+  for (const id of [...links.keys()]) if (!ids.has(id)) dropLink(id);
+  render();
+}
+function dropLink(id) {
+  const l = links.get(id); if (!l) return;
+  clearTimeout(l.timer); l.pc.onconnectionstatechange = null; try { l.pc.close(); } catch {}
+  l.track.stop(); links.delete(id);
+}
+async function linkCam(id) {
+  const pc = new RTCPeerConnection({ iceServers: [] });
+  const t = micStream.getAudioTracks()[0].clone(); t.enabled = false;       // silent until you press talk
+  pc.addTrack(t, new MediaStream([t]));
+  const link = { pc, track: t, state: 'connecting', timer: null };
+  links.set(id, link);
+  pc.onconnectionstatechange = () => {
+    link.state = pc.connectionState; render();
+    if (pc.connectionState === 'failed' || pc.connectionState === 'closed') retryLink(id, link);
+  };
+  link.timer = setTimeout(() => { if (pc.connectionState !== 'connected') retryLink(id, link); }, 9000);
+  try {
+    await pc.setLocalDescription(await pc.createOffer());
+    await waitIce(pc);
+    api(id, 'rtc-offer', { sdp: pc.localDescription.sdp });
+  } catch (e) { retryLink(id, link); }
+}
+function retryLink(id, link) {
+  if (links.get(id) !== link) return;
+  dropLink(id);
+  setTimeout(() => { if (armed && camsNow().some(c => c.id === id) && !links.has(id)) { linkCam(id); render(); } }, 1500);
+}
+function startMeter(stream) {
+  const ctx = new (window.AudioContext || window.webkitAudioContext)();
+  const an = ctx.createAnalyser(); an.fftSize = 512; ctx.createMediaStreamSource(stream).connect(an);
+  const buf = new Uint8Array(an.fftSize);
+  (function tick() {
+    an.getByteTimeDomainData(buf);
+    let sum = 0; for (const v of buf) { const x = (v - 128) / 128; sum += x * x; }
+    $('meterBar').style.width = Math.min(100, Math.sqrt(sum / buf.length) * 300) + '%';
+    requestAnimationFrame(tick);
+  })();
+}
+
+/* ---------- push to talk ---------- */
+function setTalk(ids, on) {
+  if (!armed) { addLog('System', 'Press “Connect intercom” first.', 'urgent'); return; }
+  ids.forEach(id => {
+    const l = links.get(id);
+    if (on && !talking.has(id)) { if (l) l.track.enabled = true; talking.add(id); api(id, 'ptt', { on: true }); }
+    if (!on && talking.has(id)) { if (l) l.track.enabled = false; talking.delete(id); api(id, 'ptt', { on: false }); }
+  });
+  $('icText').textContent = talking.size ? 'Talking…' : 'Mic ready';
+  render();
+}
+function bindTalk(btn, getIds) {
+  btn.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    const ids = getIds();
+    if ($('latch').checked) { setTalk(ids, !ids.every(id => talking.has(id))); return; }
+    btn.setPointerCapture(e.pointerId); setTalk(ids, true);
+  });
+  const end = () => { if (!$('latch').checked) setTalk(getIds(), false); };
+  btn.addEventListener('pointerup', end); btn.addEventListener('pointercancel', end);
+}
+const typing = e => /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName);
+addEventListener('keydown', e => {
+  if (e.repeat || typing(e)) return;
+  if (e.code === 'Space') { e.preventDefault(); setTalk(camsNow().map(c => c.id), true); }
+  else if (/^Digit[1-9]$/.test(e.code)) { const c = camsNow()[+e.code.slice(5) - 1]; if (c) setTalk([c.id], true); }
+});
+addEventListener('keyup', e => {
+  if (typing(e)) return;
+  if (e.code === 'Space') setTalk(camsNow().map(c => c.id), false);
+  else if (/^Digit[1-9]$/.test(e.code)) { const c = camsNow()[+e.code.slice(5) - 1]; if (c) setTalk([c.id], false); }
+});
+addEventListener('blur', () => setTalk([...talking], false));
+
+openEvents();
+</script>
+</body>
+</html>

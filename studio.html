@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ELIOR Studio</title>
+<link rel="icon" href="/assets/elior.png">
+<style>
+  :root {
+    --bg: #101216; --panel: #181b21; --field: #232831; --line: #303641;
+    --text: #eceff4; --dim: #9aa3b2; --tally: #ff3b30; --ok: #4cd08a; --amber: #e2a93b; --focus: #7fb0ff;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; min-height: 100%; }
+  body { background: var(--bg); color: var(--text); font: 15px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  button { font: inherit; color: inherit; }
+  :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+  .wrap { max-width: 520px; margin: 0 auto; padding: 22px 20px 28px; display: grid; gap: 16px; }
+  header { display: flex; align-items: center; gap: 14px; }
+  header img { width: 44px; height: 44px; border-radius: 10px; }
+  .word { font-size: 26px; font-weight: 800; letter-spacing: .22em; }
+  .word i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--tally); margin-left: 6px; vertical-align: super; }
+  .sub { color: var(--dim); font-size: 13px; margin-top: -2px; letter-spacing: .04em; }
+  .ver { margin-left: auto; color: var(--dim); font-size: 12px; }
+
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 6px 16px; }
+  .card.pad { padding: 16px; }
+  h2 { margin: 0 0 10px; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); }
+  .row { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+  .row:last-child { border-bottom: 0; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: #6b7380; flex: none; }
+  .dot.ok { background: var(--ok); } .dot.warn { background: var(--amber); } .dot.bad { background: var(--tally); }
+  .row .name { font-weight: 600; }
+  .row .val { margin-left: auto; color: var(--dim); text-align: right; font-size: 14px; }
+  .mini { min-height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--field); cursor: pointer; font-size: 13px; font-weight: 600; }
+
+  .cams { display: grid; gap: 6px; padding: 0 0 12px 22px; }
+  .cams div { display: flex; align-items: center; gap: 10px; font-size: 14px; }
+  .tag { font-size: 11px; font-weight: 800; letter-spacing: .06em; padding: 1px 8px; border-radius: 999px; background: var(--field); color: var(--dim); }
+  .tag.live { background: var(--tally); color: #fff; }
+
+  .connect { display: grid; grid-template-columns: 1fr auto; gap: 16px; align-items: start; }
+  .label { color: var(--dim); font-size: 12px; margin-bottom: 4px; }
+  .big { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  .url { font-size: 13px; color: #c9d0db; overflow-wrap: anywhere; }
+  .stack { display: grid; gap: 14px; }
+  canvas { width: 148px; height: 148px; border-radius: 8px; background: #fff; image-rendering: pixelated; }
+  .hint { color: var(--dim); font-size: 13px; margin: 0; }
+  .warn-box { background: #3a2b10; border: 1px solid #6d5120; border-radius: 10px; padding: 10px 12px; font-size: 13px; }
+
+  .btns { display: grid; gap: 10px; }
+  .btn { min-height: 48px; border-radius: 12px; border: 1px solid var(--line); background: var(--field); font-weight: 700; cursor: pointer; }
+  .btn.primary { background: #fff; color: #000; border-color: #fff; }
+  .btn.danger { color: #ff8f86; border-color: #5a2a27; background: transparent; }
+  .note { color: var(--dim); font-size: 12px; text-align: center; margin: 0; }
+  .stopped { text-align: center; padding: 60px 20px; }
+  .stopped h1 { font-size: 20px; }
+</style>
+<link rel="stylesheet" href="/assets/elior.css">
+</head>
+<body class="grid-bg">
+<div class="wrap" id="main">
+  <header class="brandbar">
+    <div><div class="word"><span class="wm">ELI<img src="/assets/elior-mark.svg" alt="O">R</span></div><div class="sub">Studio</div></div>
+    <span class="ver" id="ver"></span>
+  </header>
+
+  <section class="card" aria-label="Status">
+    <div class="row"><span class="dot" id="dRelay"></span><span class="name">Video relay</span><span class="val" id="vRelay">Checking…</span><button class="mini" id="restart" hidden>Restart</button></div>
+    <div class="row"><span class="dot" id="dServer"></span><span class="name">Server</span><span class="val" id="vServer">Checking…</span></div>
+    <div class="row"><span class="dot" id="dCams"></span><span class="name">Cameras</span><span class="val" id="vCams">–</span></div>
+    <div class="cams" id="camList" hidden></div>
+    <div class="row"><span class="dot" id="dDir"></span><span class="name">Director</span><span class="val" id="vDir">–</span></div>
+  </section>
+
+  <section class="card pad" aria-label="Connect a phone">
+    <h2>Connect a phone</h2>
+    <div class="connect">
+      <div class="stack">
+        <div>
+          <div class="label">ELIOR app: tap “Find my PC”, or type</div>
+          <div class="big" id="ip">–</div>
+        </div>
+        <div>
+          <div class="label">Browser or iPhone: open</div>
+          <div class="url" id="url">–</div>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap">
+          <button class="mini" id="copyIp">Copy address</button>
+          <button class="mini" id="copyUrl">Copy web link</button>
+        </div>
+      </div>
+      <canvas id="qr" width="148" height="148" hidden aria-label="QR code for the web link"></canvas>
+    </div>
+    <p class="warn-box" id="httpsWarn" hidden style="margin-top:12px">Phone cameras need HTTPS, and it isn't available. Reinstall ELIOR Studio from the latest download.</p>
+  </section>
+
+  <div class="btns">
+    <button class="btn primary" id="openDir">Open Director</button>
+    <button class="btn danger" id="quit">Quit ELIOR Studio</button>
+  </div>
+  <p class="tagline" style="text-align:center;margin:4px 0 -4px">…reflecting Him…</p>
+  <p class="note">Closing this window leaves ELIOR running in the background. Press Quit to stop everything, or open ELIOR Studio again to bring this window back.</p>
+</div>
+
+<div class="wrap stopped" id="stopped" hidden>
+  <img src="/assets/elior.png" alt="" width="64" height="64" style="border-radius:14px">
+  <h1>ELIOR Studio has stopped</h1>
+  <p class="hint">You can close this window. Open ELIOR Studio again to start it.</p>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+let st = null, qrFor = '', stoppedByUser = false, misses = 0;
+
+function setRow(dot, val, cls, text) { $(dot).className = 'dot ' + cls; $(val).textContent = text; }
+
+function render(s) {
+  st = s;
+  $('ver').textContent = 'v' + s.version;
+  const relayText = { running: ['ok', 'Running'], external: ['ok', 'Running (started separately)'], stopped: ['bad', 'Stopped'], missing: ['bad', 'Not found'] }[s.relay] || ['warn', s.relay];
+  setRow('dRelay', 'vRelay', relayText[0], relayText[1]);
+  $('restart').hidden = !(s.relay === 'stopped' || s.relay === 'running');
+  setRow('dServer', 'vServer', s.https ? 'ok' : 'warn', s.https ? 'Running' : 'Running (no HTTPS)');
+  $('httpsWarn').hidden = s.https;
+
+  const live = s.cameras.filter(c => c.live).length;
+  setRow('dCams', 'vCams', s.cameras.length ? (live ? 'ok' : 'warn') : '', s.cameras.length
+    ? s.cameras.length + ' connected' + (live ? ' · ' + live + ' live' : '') : 'None yet');
+  const list = $('camList'); list.hidden = !s.cameras.length; list.innerHTML = '';
+  s.cameras.forEach(c => {
+    const d = document.createElement('div');
+    const n = document.createElement('b'); n.textContent = c.cam;
+    const t = document.createElement('span'); t.className = 'tag' + (c.live ? ' live' : ''); t.textContent = c.live ? 'LIVE' : 'READY';
+    d.append(n, t);
+    if (c.battery != null) { const b = document.createElement('span'); b.style.color = 'var(--dim)'; b.textContent = c.battery + '%'; d.append(b); }
+    list.append(d);
+  });
+  setRow('dDir', 'vDir', s.directors ? 'ok' : '', s.directors ? s.directors + ' page' + (s.directors > 1 ? 's' : '') + ' open' : 'Not open');
+
+  $('ip').textContent = s.ip;
+  const url = 'https://' + s.ip + ':' + s.httpsPort + '/sender.html';
+  $('url').textContent = s.https ? url : 'HTTPS is off';
+  if (s.https && qrFor !== url) { qrFor = url; drawQr(url); }
+}
+
+async function drawQr(text) {
+  const c = $('qr');
+  try {
+    const r = await fetch('/api/qr?text=' + encodeURIComponent(text));
+    if (!r.ok) throw new Error();
+    const m = (await r.json()).matrix, n = m.length, quiet = 3, total = n + quiet * 2;
+    const px = Math.floor(c.width / total), size = px * total, off = Math.floor((c.width - size) / 2);
+    const g = c.getContext('2d');
+    g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+    g.fillStyle = '#000';
+    m.forEach((row, y) => row.forEach((v, x) => { if (v) g.fillRect(off + (x + quiet) * px, off + (y + quiet) * px, px, px); }));
+    c.hidden = false;
+  } catch { c.hidden = true; }
+}
+
+async function tick() {
+  try {
+    const r = await fetch('/api/studio/status', { cache: 'no-store' });
+    if (!r.ok) throw new Error('status ' + r.status);
+    misses = 0; render(await r.json());
+  } catch {
+    if (++misses >= 3) { $('main').hidden = true; $('stopped').hidden = false; return; }
+  }
+  setTimeout(tick, 2000);
+}
+
+async function copy(text, btn) {
+  const label = btn.textContent;
+  try { await navigator.clipboard.writeText(text); }
+  catch { const t = document.createElement('textarea'); t.value = text; document.body.append(t); t.select(); try { document.execCommand('copy'); } catch {} t.remove(); }
+  btn.textContent = 'Copied'; setTimeout(() => btn.textContent = label, 1200);
+}
+
+$('copyIp').onclick = e => st && copy(st.ip, e.target);
+$('copyUrl').onclick = e => st && st.https && copy('https://' + st.ip + ':' + st.httpsPort + '/sender.html', e.target);
+$('openDir').onclick = () => window.open('/director.html', 'elior-director', 'width=1280,height=860');
+$('restart').onclick = async e => { e.target.disabled = true; await fetch('/api/studio/relay-restart', { method: 'POST' }); e.target.disabled = false; };
+$('quit').onclick = async () => {
+  const live = st ? st.cameras.filter(c => c.live).length : 0;
+  const msg = live ? live + ' camera' + (live > 1 ? 's are' : ' is') + ' live right now. Quit ELIOR Studio anyway?' : 'Quit ELIOR Studio and stop the relay?';
+  if (!confirm(msg)) return;
+  stoppedByUser = true;
+  try { await fetch('/api/studio/quit', { method: 'POST' }); } catch {}
+  $('main').hidden = true; $('stopped').hidden = false;
+};
+tick();
+</script>
+</body>
+</html>

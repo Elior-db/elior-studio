@@ -1,0 +1,794 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>Camera sender</title>
+<link rel="icon" href="/assets/elior.png">
+<style>
+  :root {
+    --panel: #181b21; --field: #232831; --line: #303641;
+    --text: #eceff4; --dim: #9aa3b2; --tally: #ff3b30; --amber: #e2a93b; --focus: #7fb0ff;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    display: flex; flex-direction: column; height: 100dvh; overflow: hidden;
+    background: #000; color: var(--text);
+    font: 16px/1.4 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+  }
+  button, input, select { font: inherit; color: inherit; }
+  :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+  /* ---------- stage ---------- */
+  .stage { position: relative; flex: 1 1 0; min-height: 0; overflow: hidden; background: #000; touch-action: none; }
+  video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+  video.mirror { transform: scaleX(-1); }
+
+  .top {
+    position: absolute; top: 0; left: 0; right: 0; z-index: 2; pointer-events: none;
+    display: flex; align-items: center; gap: 10px; min-width: 0;
+    padding: calc(env(safe-area-inset-top) + 10px) 14px 26px;
+    background: linear-gradient(rgba(0,0,0,.7), transparent);
+  }
+  .chip {
+    display: inline-flex; align-items: center; gap: 8px; flex: none;
+    padding: 5px 12px 5px 10px; border-radius: 999px; background: rgba(0,0,0,.55);
+    font-size: 13px; font-weight: 700; letter-spacing: .03em; text-transform: uppercase;
+  }
+  .chip i { width: 9px; height: 9px; border-radius: 50%; background: #8a93a3; }
+  body[data-state="connecting"] .chip i { background: var(--amber); }
+  body[data-state="live"] .chip { background: var(--tally); }
+  body[data-state="live"] .chip i { background: #fff; }
+  .camlabel { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 3px #000; }
+  .grow { flex: 1; }
+  .readout { font-size: 12px; color: #dfe4ec; text-shadow: 0 1px 3px #000; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .dir { font-size: 12px; color: var(--dim); display: inline-flex; align-items: center; gap: 6px; flex: none; text-shadow: 0 1px 3px #000; }
+  .dir::before { content: ""; width: 8px; height: 8px; border-radius: 50%; border: 2px solid var(--dim); }
+  .dir.on { color: #dfe4ec; }
+  .dir.on::before { background: #4cd08a; border-color: #4cd08a; }
+
+  .onair { position: absolute; inset: 0; z-index: 1; border: 6px solid var(--tally); pointer-events: none; display: none; }
+  body.onair .onair { display: block; animation: pulse 1.6s ease-in-out infinite; }
+  .onair span { position: absolute; top: 0; left: 50%; transform: translateX(-50%); padding: 2px 14px 3px; background: var(--tally); font-size: 13px; font-weight: 800; letter-spacing: .08em; border-radius: 0 0 8px 8px; }
+  @keyframes pulse { 50% { border-color: #ff3b3066; } }
+  @media (prefers-reduced-motion: reduce) { body.onair .onair { animation: none; } }
+
+  .banners { position: absolute; z-index: 4; left: 12px; right: 12px; top: calc(env(safe-area-inset-top) + 54px); display: grid; gap: 8px; }
+  .banner { background: rgba(24,27,33,.96); border: 1px solid var(--line); border-left: 5px solid var(--focus); border-radius: 12px; padding: 12px 14px; box-shadow: 0 6px 24px rgba(0,0,0,.5); }
+  .banner.urgent { border-left-color: var(--tally); background: rgba(60,20,20,.97); }
+  .banner .from { font-size: 12px; color: var(--dim); margin-bottom: 2px; }
+  .banner .text { font-size: 21px; font-weight: 650; line-height: 1.25; overflow-wrap: anywhere; }
+  .banner .acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .banner button { min-height: 40px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--field); font-weight: 600; }
+  .banner button.primary { background: #fff; color: #000; border-color: #fff; }
+
+  .speaking { position: absolute; z-index: 3; left: 50%; transform: translateX(-50%); top: calc(env(safe-area-inset-top) + 48px);
+    background: rgba(0,0,0,.65); padding: 6px 14px; border-radius: 999px; font-size: 14px; font-weight: 600; }
+  .speaking::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #4cd08a; margin-right: 8px; }
+  .zoomtag { position: absolute; z-index: 3; left: 50%; bottom: 150px; transform: translateX(-50%); background: rgba(0,0,0,.6); padding: 4px 12px; border-radius: 999px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .status { position: absolute; z-index: 3; left: 16px; right: 16px; bottom: calc(env(safe-area-inset-bottom) + 122px); margin: 0; text-align: center; font-size: 14px; color: #dfe4ec; text-shadow: 0 1px 4px #000; }
+  .status.err { color: #ffa198; }
+
+  .dock {
+    position: absolute; z-index: 3; left: 0; right: 0; bottom: 0;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 20px 30px calc(env(safe-area-inset-bottom) + 18px);
+    background: linear-gradient(transparent, rgba(0,0,0,.7));
+  }
+  .icon { width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center; padding: 0; cursor: pointer;
+    background: rgba(0,0,0,.5); border: 1px solid rgba(255,255,255,.22); }
+  .icon svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .icon.sm { width: 40px; height: 40px; background: transparent; border-color: transparent; }
+  .icon[aria-pressed="true"] { background: #fff; color: #000; }
+  .shutter { width: 78px; height: 78px; border-radius: 50%; padding: 0; cursor: pointer; background: transparent; border: 4px solid #fff; display: grid; place-items: center; }
+  .shutter span { width: 56px; height: 56px; border-radius: 50%; background: var(--tally); transition: width .15s, height .15s, border-radius .15s; }
+  body.live .shutter { border-color: var(--tally); }
+  body.live .shutter span { width: 28px; height: 28px; border-radius: 7px; }
+  .badge { position: absolute; top: -2px; right: -2px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; background: var(--tally); font-size: 12px; font-weight: 700; display: grid; place-items: center; }
+  .icon { position: relative; }
+
+  /* ---------- sheet ---------- */
+  .sheet { flex: 0 0 auto; max-height: 56dvh; overflow-y: auto; overscroll-behavior: contain; background: var(--panel); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
+  .sheet-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; background: var(--panel); border-bottom: 1px solid var(--line); padding: 0 8px 0 4px; }
+  .tabs { display: flex; }
+  .tabs button { min-height: 48px; padding: 0 16px; background: none; border: 0; border-bottom: 3px solid transparent; color: var(--dim); font-weight: 600; cursor: pointer; }
+  .tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--text); }
+  .tabs b { margin-left: 6px; background: var(--tally); color: #fff; border-radius: 9px; padding: 1px 7px; font-size: 12px; }
+  .tab { padding: 14px 16px 20px; display: grid; gap: 18px; max-width: 560px; margin: 0 auto; }
+
+  .group { display: grid; gap: 8px; }
+  .gh { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 32px; }
+  .gh > label, .gh > span:first-child { font-weight: 600; }
+  output { color: var(--dim); font-variant-numeric: tabular-nums; font-size: 14px; }
+  .sub { display: grid; gap: 14px; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; }
+  .seg button { min-height: 34px; padding: 0 14px; background: transparent; border: 0; color: var(--dim); font-weight: 600; font-size: 14px; cursor: pointer; }
+  .seg button[aria-pressed="true"] { background: var(--text); color: #000; }
+  input[type="range"] { width: 100%; height: 32px; accent-color: #fff; margin: 0; }
+  .note { margin: 0; color: var(--dim); font-size: 14px; }
+  .field { display: grid; gap: 6px; font-size: 13px; color: var(--dim); }
+  .field input[type="text"], .field select { width: 100%; min-height: 46px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--field); color: var(--text); }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .ghost { min-height: 44px; padding: 0 16px; border-radius: 10px; background: transparent; border: 1px solid var(--line); cursor: pointer; font-weight: 600; justify-self: start; }
+  .switch { position: relative; width: 52px; height: 30px; flex: none; }
+  .switch input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; z-index: 1; }
+  .switch span { position: absolute; inset: 0; border-radius: 999px; background: var(--field); border: 1px solid var(--line); transition: background .15s; }
+  .switch span::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: transform .15s; }
+  .switch input:checked + span { background: #4cd08a; border-color: #4cd08a; }
+  .switch input:checked + span::after { transform: translateX(22px); }
+  .switch input:focus-visible + span { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chips button { min-height: 40px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--field); font-weight: 600; cursor: pointer; }
+  .compose { display: flex; gap: 8px; }
+  .compose input { flex: 1; min-width: 0; min-height: 44px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--field); }
+  .compose button { min-height: 44px; padding: 0 16px; border-radius: 10px; border: 0; background: #fff; color: #000; font-weight: 700; cursor: pointer; }
+  .log { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+  .log li { background: var(--field); border-radius: 10px; padding: 8px 12px; }
+  .log li.urgent { border-left: 4px solid var(--tally); }
+  .log small { color: var(--dim); display: block; font-size: 12px; }
+
+  @media (orientation: landscape) and (max-height: 620px) {
+    body { flex-direction: row; }
+    .sheet { width: min(400px, 46vw); max-height: none; height: 100%; border-top: 0; border-left: 1px solid var(--line); }
+    .zoomtag { bottom: 120px; }
+  }
+</style>
+<link rel="stylesheet" href="/assets/elior.css">
+</head>
+<body data-state="ready">
+
+<main class="stage" id="stage">
+  <video id="preview" autoplay muted playsinline></video>
+  <div class="onair" aria-hidden="true"><span>ON AIR</span></div>
+
+  <header class="top">
+    <span class="chip"><i></i><span id="chipText">Ready</span></span>
+    <span class="camlabel" id="camLabel">cam1</span>
+    <span class="grow"></span>
+    <span class="readout" id="readout"></span>
+    <span class="dir" id="dirDot">Director</span>
+  </header>
+
+  <div class="banners" id="banners" role="alert" aria-live="assertive"></div>
+  <div class="speaking" id="speaking" hidden>Director speaking</div>
+  <div class="zoomtag" id="zoomTag" hidden></div>
+  <p class="status" id="status" role="status" aria-live="polite">Starting camera…</p>
+
+  <nav class="dock" aria-label="Camera controls">
+    <button class="icon" id="flip" type="button" aria-label="Switch camera">
+      <svg viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+    </button>
+    <button class="shutter" id="go" type="button" aria-label="Go live"><span></span></button>
+    <button class="icon" id="open" type="button" aria-label="Settings and messages" aria-expanded="false">
+      <svg viewBox="0 0 24 24"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+      <b class="badge" id="badge" hidden>0</b>
+    </button>
+  </nav>
+</main>
+
+<section class="sheet" id="sheet" hidden aria-label="Settings and messages">
+  <div class="sheet-head">
+    <div class="tabs" role="tablist">
+      <button role="tab" id="t-image" aria-selected="true" data-tab="image">Image</button>
+      <button role="tab" id="t-stream" aria-selected="false" data-tab="stream">Stream</button>
+      <button role="tab" id="t-inbox" aria-selected="false" data-tab="inbox">Inbox<b id="unread" hidden>0</b></button>
+    </div>
+    <button class="icon sm" id="close" type="button" aria-label="Close panel">
+      <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+    </button>
+  </div>
+
+  <!-- IMAGE -->
+  <div class="tab" id="tab-image" role="tabpanel" aria-labelledby="t-image">
+    <div class="group" id="g-zoom" hidden>
+      <div class="gh"><label for="zoom">Zoom</label><output id="zoomOut"></output></div>
+      <input type="range" id="zoom">
+    </div>
+
+    <div class="group" id="g-exp" hidden>
+      <div class="gh"><span>Exposure</span>
+        <div class="seg" id="expMode" hidden><button type="button" data-m="auto" aria-pressed="true">Auto</button><button type="button" data-m="manual" aria-pressed="false">Manual</button></div>
+      </div>
+      <div class="sub" id="exp-auto" hidden>
+        <div class="group"><div class="gh"><label for="ev">Brightness</label><output id="evOut"></output></div><input type="range" id="ev"></div>
+      </div>
+      <div class="sub" id="exp-manual" hidden>
+        <div class="group" id="g-iso" hidden><div class="gh"><label for="iso">ISO</label><output id="isoOut"></output></div><input type="range" id="iso"></div>
+        <div class="group" id="g-shutter" hidden><div class="gh"><label for="shutter">Shutter</label><output id="shutterOut"></output></div><input type="range" id="shutter"></div>
+      </div>
+    </div>
+
+    <div class="group" id="g-focus" hidden>
+      <div class="gh"><span>Focus</span>
+        <div class="seg" id="focusMode"><button type="button" data-m="auto" aria-pressed="true">Auto</button><button type="button" data-m="manual" aria-pressed="false">Manual</button></div>
+      </div>
+      <div class="sub" id="focus-manual" hidden><div class="group"><div class="gh"><label for="focus">Distance</label><output id="focusOut"></output></div><input type="range" id="focus"></div></div>
+    </div>
+
+    <div class="group" id="g-wb" hidden>
+      <div class="gh"><span>White balance</span>
+        <div class="seg" id="wbMode"><button type="button" data-m="auto" aria-pressed="true">Auto</button><button type="button" data-m="manual" aria-pressed="false">Manual</button></div>
+      </div>
+      <div class="sub" id="wb-manual" hidden><div class="group"><div class="gh"><label for="wb">Temperature</label><output id="wbOut"></output></div><input type="range" id="wb"></div></div>
+    </div>
+
+    <div class="group" id="g-torch" hidden>
+      <div class="gh"><label for="torch">Flash (torch)</label><label class="switch"><input type="checkbox" id="torch"><span></span></label></div>
+    </div>
+
+    <p class="note" id="noCtl" hidden>This camera or browser doesn't offer manual controls. Chrome on Android supports the most.</p>
+    <button class="ghost" id="resetCtl" type="button" hidden>Reset image settings</button>
+  </div>
+
+  <!-- STREAM -->
+  <div class="tab" id="tab-stream" role="tabpanel" aria-labelledby="t-stream" hidden>
+    <label class="field">Camera name
+      <input type="text" id="name" value="cam1" maxlength="24" autocapitalize="off" autocomplete="off" spellcheck="false">
+    </label>
+    <label class="field">Camera
+      <select id="camera"></select>
+    </label>
+    <div class="two">
+      <label class="field">Resolution
+        <select id="res"><option value="1280x720">720p</option><option value="1920x1080">1080p</option><option value="854x480">480p</option></select>
+      </label>
+      <label class="field">Frame rate
+        <select id="fps"><option value="30">30 fps</option><option value="60">60 fps</option><option value="25">25 fps</option></select>
+      </label>
+    </div>
+    <label class="field">Video codec
+      <select id="codec"><option value="video/h264">H.264 (recommended)</option><option value="video/vp8">VP8 (fallback)</option></select>
+    </label>
+    <div class="group">
+      <div class="gh"><label for="rate">Bitrate</label><output id="rateOut"></output></div>
+      <input type="range" id="rate" min="1" max="20" step="0.5" value="6">
+    </div>
+    <div class="gh"><label for="mic">Send microphone with the video</label><label class="switch"><input type="checkbox" id="mic"><span></span></label></div>
+    <p class="note">Messages and director voice never go into the video feed. If the microphone is on, use earphones so you don't hear the director through the speaker.</p>
+    <div class="gh" id="appBox" hidden><span>ELIOR app</span><button class="ghost" id="changePc" type="button">Change PC address</button></div>
+    <div class="brandfoot"><span class="wm">ELI<img src="/assets/elior-mark.svg" alt="O">R</span><span class="tagline">…reflecting Him…</span></div>
+  </div>
+
+  <!-- INBOX -->
+  <div class="tab" id="tab-inbox" role="tabpanel" aria-labelledby="t-inbox" hidden>
+    <p class="note" id="icState">Intercom: waiting for the director.</p>
+    <div class="group">
+      <div class="gh"><span>Quick replies</span></div>
+      <div class="chips" id="quick"></div>
+      <form class="compose" id="composeForm">
+        <input id="composeText" type="text" placeholder="Message the director" maxlength="200" autocomplete="off" aria-label="Message the director">
+        <button type="submit">Send</button>
+      </form>
+    </div>
+    <ul class="log" id="log"></ul>
+  </div>
+</section>
+
+<audio id="intercom" autoplay playsinline></audio>
+
+<script>
+const $ = id => document.getElementById(id);
+const video = $('preview'), statusEl = $('status');
+
+/* ============ small helpers ============ */
+const myId = (() => {
+  let v = null; try { v = localStorage.getItem('ndicam-id'); } catch {}
+  if (!v) { v = 'c' + Math.random().toString(36).slice(2, 10); try { localStorage.setItem('ndicam-id', v); } catch {} }
+  return v;
+})();
+const sanitize = s => (s || '').replace(/[^a-zA-Z0-9_-]/g, '');
+const camName = () => sanitize($('name').value) || 'cam1';
+const timeNow = () => new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+function say(text, err = false) { statusEl.textContent = text; statusEl.classList.toggle('err', err); }
+function waitIce(p, ms = 2500) {
+  return new Promise(res => {
+    if (p.iceGatheringState === 'complete') return res();
+    const done = () => { p.removeEventListener('icegatheringstatechange', check); res(); };
+    const check = () => { if (p.iceGatheringState === 'complete') done(); };
+    p.addEventListener('icegatheringstatechange', check);
+    setTimeout(done, ms);
+  });
+}
+
+/* ============ saved settings ============ */
+const KEYS = { name: $('name'), res: $('res'), fps: $('fps'), rate: $('rate'), codec: $('codec') };
+try {
+  const s = JSON.parse(localStorage.getItem('ndicam-sender') || '{}');
+  for (const k in KEYS) if (s[k] != null) KEYS[k].value = s[k];
+} catch {}
+function save() { try { const s = {}; for (const k in KEYS) s[k] = KEYS[k].value; localStorage.setItem('ndicam-sender', JSON.stringify(s)); } catch {} }
+try { const q = new URLSearchParams(location.search).get('cam'); if (q && sanitize(q)) { $('name').value = sanitize(q); save(); } } catch {}
+$('rateOut').textContent = $('rate').value + ' Mbps';
+$('camLabel').textContent = camName();
+
+/* ============ sheet + tabs ============ */
+let unread = 0;
+function showTab(name) {
+  document.querySelectorAll('.tabs button').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === name));
+  ['image', 'stream', 'inbox'].forEach(t => $('tab-' + t).hidden = t !== name);
+  if (name === 'inbox') { unread = 0; renderBadges(); }
+}
+function openSheet(tab) {
+  $('sheet').hidden = false; $('open').setAttribute('aria-expanded', 'true');
+  if (tab) showTab(tab);
+  renderBadges();
+}
+function closeSheet() { $('sheet').hidden = true; $('open').setAttribute('aria-expanded', 'false'); renderBadges(); }
+$('open').onclick = () => $('sheet').hidden ? openSheet() : closeSheet();
+$('close').onclick = closeSheet;
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => showTab(b.dataset.tab));
+function inboxVisible() { return !$('sheet').hidden && !$('tab-inbox').hidden; }
+function renderBadges() {
+  if (inboxVisible()) unread = 0;
+  $('unread').hidden = !unread; $('unread').textContent = unread;
+  $('badge').hidden = !unread; $('badge').textContent = unread;
+}
+
+/* ============ camera + feed ============ */
+let stream = null, track = null, caps = {}, pc = null, wantLive = false, statsTimer = null, wake = null, lastStats = null, retryTimer = null;
+const camEl = $('camera'), resEl = $('res'), fpsEl = $('fps'), rateEl = $('rate'), codecEl = $('codec'), micEl = $('mic'), nameEl = $('name');
+
+function setState(state, text) {
+  document.body.dataset.state = state;
+  document.body.classList.toggle('live', state === 'live' || (wantLive && state === 'connecting'));
+  $('chipText').textContent = text;
+}
+
+function stopTracks() { if (stream) stream.getTracks().forEach(t => t.stop()); }
+
+async function listCameras() {
+  const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
+  const current = track && track.getSettings().deviceId;
+  camEl.innerHTML = '';
+  devs.forEach((d, i) => {
+    const o = document.createElement('option');
+    o.value = d.deviceId; o.textContent = d.label || ('Camera ' + (i + 1));
+    camEl.appendChild(o);
+  });
+  if (current) camEl.value = current;
+}
+
+async function openCamera(deviceId) {
+  if (!navigator.mediaDevices?.getUserMedia) {
+    say('The camera needs a secure page. Open the https:// address printed by serve.py.', true);
+    return;
+  }
+  const [w, h] = resEl.value.split('x').map(Number);
+  const build = id => ({
+    video: Object.assign({ width: { ideal: w }, height: { ideal: h }, frameRate: { ideal: +fpsEl.value } },
+      id ? { deviceId: { exact: id } } : { facingMode: 'environment' }),
+    audio: micEl.checked
+  });
+  stopTracks();
+  try {
+    try { stream = await navigator.mediaDevices.getUserMedia(build(deviceId)); }
+    catch (e) {
+      if (deviceId && e.name === 'OverconstrainedError') stream = await navigator.mediaDevices.getUserMedia(build(null));
+      else throw e;
+    }
+  } catch (e) {
+    say(e.name === 'NotAllowedError'
+      ? (window.Elior ? 'Camera blocked. Open Android Settings > Apps > ELIOR > Permissions > Camera > Allow, then reopen ELIOR.' : 'Camera blocked. Allow camera access for this site in your browser settings, then reload.')
+      : 'Could not open the camera: ' + e.message, true);
+    return;
+  }
+  track = stream.getVideoTracks()[0];
+  try { track.contentHint = 'motion'; } catch {}
+  video.srcObject = stream;
+  video.classList.toggle('mirror', track.getSettings().facingMode === 'user');
+  await listCameras();
+  setupImageControls();
+  if (pc) {
+    for (const sender of pc.getSenders()) {
+      const t = stream.getTracks().find(x => sender.track && x.kind === sender.track.kind);
+      if (t) await sender.replaceTrack(t);
+    }
+  }
+  if (!wantLive) say('Tap the red button to go live.');
+}
+
+/* ---- WHIP publish ---- */
+function preferCodec(tr, mime) {
+  const caps = RTCRtpSender.getCapabilities && RTCRtpSender.getCapabilities('video');
+  if (!caps || !tr.setCodecPreferences) return;
+  const first = caps.codecs.filter(c => c.mimeType.toLowerCase() === mime);
+  const rest = caps.codecs.filter(c => c.mimeType.toLowerCase() !== mime);
+  if (first.length) tr.setCodecPreferences([...first, ...rest]);
+}
+
+async function connect() {
+  clearTimeout(retryTimer);
+  if (!stream) { say('No camera yet.', true); return; }
+  closePc();
+  setState('connecting', 'Connecting'); say('');
+  const p = new RTCPeerConnection({ iceServers: [] });   // local network only
+  pc = p;
+  let videoSender = null;
+  stream.getTracks().forEach(t => {
+    const tr = p.addTransceiver(t, { direction: 'sendonly', streams: [stream] });
+    if (t.kind === 'video') { videoSender = tr.sender; preferCodec(tr, codecEl.value); }
+  });
+  p.onconnectionstatechange = () => {
+    if (p !== pc) return;
+    const s = p.connectionState;
+    if (s === 'connected') { setState('live', 'Live'); say(''); startStats(); }
+    if (s === 'disconnected') { setState('connecting', 'Unstable'); }
+    if (s === 'failed' || s === 'closed') retry('Connection lost.');
+  };
+  try {
+    await p.setLocalDescription(await p.createOffer());
+    await waitIce(p);
+    if (p !== pc) return;
+    const r = await fetch('/rtc/' + camName() + '/whip', {
+      method: 'POST', headers: { 'Content-Type': 'application/sdp' }, body: p.localDescription.sdp
+    });
+    if (!r.ok) throw new Error('Server answered ' + r.status);
+    await p.setRemoteDescription({ type: 'answer', sdp: await r.text() });
+    const params = videoSender.getParameters();
+    if (!params.encodings || !params.encodings.length) params.encodings = [{}];
+    params.encodings[0].maxBitrate = Math.round(+rateEl.value * 1e6);
+    params.degradationPreference = 'maintain-framerate';
+    await videoSender.setParameters(params);
+  } catch (e) {
+    if (p !== pc) return;
+    retry(e instanceof TypeError ? 'Cannot reach the server. Same wifi? Is serve.py running?' : e.message);
+  }
+}
+function retry(msg) {
+  closePc();
+  if (!wantLive) return;
+  setState('connecting', 'Reconnecting');
+  say(msg + ' Retrying…', true);
+  retryTimer = setTimeout(connect, 2000);
+}
+function closePc() {
+  clearInterval(statsTimer); $('readout').textContent = ''; lastStats = null;
+  if (pc) { const p = pc; pc = null; p.onconnectionstatechange = null; p.close(); }
+}
+async function goLive() {
+  wantLive = true; save();
+  try { window.Elior && window.Elior.live(true); } catch {}
+  $('go').setAttribute('aria-label', 'Stop');
+  nameEl.disabled = true; micEl.disabled = true; codecEl.disabled = true;
+  try { wake = await navigator.wakeLock?.request('screen'); } catch {}
+  sendStatus();
+  connect();
+}
+function stopLive() {
+  wantLive = false;
+  try { window.Elior && window.Elior.live(false); } catch {}
+  $('go').setAttribute('aria-label', 'Go live');
+  nameEl.disabled = false; micEl.disabled = false; codecEl.disabled = false;
+  clearTimeout(retryTimer); closePc();
+  try { wake?.release(); } catch {} wake = null;
+  setState('ready', 'Ready'); say('Stopped. Tap the red button to go live.');
+  sendStatus();
+}
+
+function startStats() {
+  clearInterval(statsTimer);
+  statsTimer = setInterval(async () => {
+    if (!pc) return;
+    const stats = await pc.getStats();
+    let out = null, rtt = null;
+    stats.forEach(s => {
+      if (s.type === 'outbound-rtp' && s.kind === 'video') out = s;
+      if (s.type === 'candidate-pair' && s.state === 'succeeded' && s.nominated) rtt = s.currentRoundTripTime;
+    });
+    if (!out) return;
+    const now = performance.now();
+    let mbps = 0;
+    if (lastStats) mbps = ((out.bytesSent - lastStats.bytes) * 8) / ((now - lastStats.t) / 1000) / 1e6;
+    lastStats = { bytes: out.bytesSent, t: now };
+    $('readout').textContent = [
+      out.frameHeight ? out.frameHeight + 'p' + Math.round(out.framesPerSecond || 0) : '',
+      mbps.toFixed(1) + ' Mbps',
+      rtt != null ? Math.round(rtt * 1000) + ' ms' : ''
+    ].filter(Boolean).join(' · ');
+  }, 1000);
+}
+
+/* ============ camera controls (zoom, exposure, focus, white balance, torch) ============ */
+const ctl = {};            // current manual values, always applied together
+let applyTimer = null;
+function applyCtl() {
+  clearTimeout(applyTimer);
+  applyTimer = setTimeout(async () => {
+    if (!track) return;
+    try { await track.applyConstraints({ advanced: [{ ...ctl }] }); }
+    catch (e) { console.warn('Camera setting rejected:', e); }
+  }, 60);
+}
+const has = k => caps && caps[k] != null && (Array.isArray(caps[k]) ? caps[k].length : true);
+const hasRange = k => caps && caps[k] && typeof caps[k] === 'object' && caps[k].max != null && caps[k].max > caps[k].min;
+const hasMode = (k, m) => Array.isArray(caps[k]) && caps[k].includes(m);
+
+function range(id, k, initial) {
+  const el = $(id), c = caps[k];
+  el.min = c.min; el.max = c.max; el.step = c.step || (c.max - c.min) / 100;
+  const v = initial != null ? initial : c.min;
+  el.value = Math.min(c.max, Math.max(c.min, v));
+  return el;
+}
+const fmt = {
+  zoom: v => (+v).toFixed(1) + '×',
+  ev: v => (v > 0 ? '+' : '') + (+v).toFixed(1),
+  iso: v => String(Math.round(v)),
+  // Browsers report exposure time in units of 100 microseconds
+  shutter: v => { const s = v * 0.0001; return s >= 1 ? s.toFixed(1) + ' s' : '1/' + Math.max(1, Math.round(1 / s)); },
+  focus: v => (+v).toFixed(2),
+  wb: v => Math.round(v) + ' K'
+};
+function bind(id, outId, key, f, onChange) {
+  const el = $(id), out = $(outId);
+  const show = () => out.textContent = f(el.value);
+  el.oninput = () => { show(); ctl[key] = +el.value; if (onChange) onChange(+el.value); applyCtl(); };
+  show();
+}
+function seg(id, cb) {
+  const root = $(id);
+  const set = m => root.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.m === m));
+  root.querySelectorAll('button').forEach(b => b.onclick = () => { set(b.dataset.m); cb(b.dataset.m); });
+  set('auto');
+  return set;
+}
+
+function setupImageControls() {
+  for (const k in ctl) delete ctl[k];
+  caps = (track && track.getCapabilities) ? track.getCapabilities() : {};
+  const cur = (track && track.getSettings) ? track.getSettings() : {};
+  let any = false;
+
+  // zoom
+  const zOk = hasRange('zoom'); $('g-zoom').hidden = !zOk; any ||= zOk;
+  if (zOk) { range('zoom', 'zoom', cur.zoom || caps.zoom.min); bind('zoom', 'zoomOut', 'zoom', fmt.zoom); }
+
+  // exposure
+  const evOk = hasRange('exposureCompensation');
+  const manualOk = hasMode('exposureMode', 'manual') && (hasRange('iso') || hasRange('exposureTime'));
+  $('g-exp').hidden = !(evOk || manualOk); any ||= evOk || manualOk;
+  $('expMode').hidden = !manualOk;
+  $('exp-auto').hidden = !evOk;
+  $('exp-manual').hidden = true;
+  if (evOk) { range('ev', 'exposureCompensation', cur.exposureCompensation || 0); bind('ev', 'evOut', 'exposureCompensation', fmt.ev); }
+  if (manualOk) {
+    $('g-iso').hidden = !hasRange('iso'); $('g-shutter').hidden = !hasRange('exposureTime');
+    if (hasRange('iso')) { range('iso', 'iso', cur.iso); bind('iso', 'isoOut', 'iso', fmt.iso); }
+    if (hasRange('exposureTime')) { range('shutter', 'exposureTime', cur.exposureTime); bind('shutter', 'shutterOut', 'exposureTime', fmt.shutter); }
+    const setExp = seg('expMode', m => {
+      const manual = m === 'manual';
+      $('exp-manual').hidden = !manual; $('exp-auto').hidden = manual || !evOk;
+      if (manual) {
+        delete ctl.exposureCompensation; ctl.exposureMode = 'manual';
+        if (hasRange('iso')) ctl.iso = +$('iso').value;
+        if (hasRange('exposureTime')) ctl.exposureTime = +$('shutter').value;
+      } else {
+        delete ctl.iso; delete ctl.exposureTime; ctl.exposureMode = 'continuous';
+        if (evOk) ctl.exposureCompensation = +$('ev').value;
+      }
+      applyCtl();
+    });
+    setExp('auto');
+  }
+
+  // focus
+  const fOk = hasMode('focusMode', 'manual') && hasRange('focusDistance');
+  $('g-focus').hidden = !fOk; any ||= fOk; $('focus-manual').hidden = true;
+  if (fOk) {
+    range('focus', 'focusDistance', cur.focusDistance); bind('focus', 'focusOut', 'focusDistance', fmt.focus);
+    seg('focusMode', m => {
+      $('focus-manual').hidden = m !== 'manual';
+      if (m === 'manual') { ctl.focusMode = 'manual'; ctl.focusDistance = +$('focus').value; }
+      else { delete ctl.focusDistance; ctl.focusMode = 'continuous'; }
+      applyCtl();
+    });
+  }
+
+  // white balance
+  const wOk = hasMode('whiteBalanceMode', 'manual') && hasRange('colorTemperature');
+  $('g-wb').hidden = !wOk; any ||= wOk; $('wb-manual').hidden = true;
+  if (wOk) {
+    range('wb', 'colorTemperature', cur.colorTemperature || 5000); bind('wb', 'wbOut', 'colorTemperature', fmt.wb);
+    seg('wbMode', m => {
+      $('wb-manual').hidden = m !== 'manual';
+      if (m === 'manual') { ctl.whiteBalanceMode = 'manual'; ctl.colorTemperature = +$('wb').value; }
+      else { delete ctl.colorTemperature; ctl.whiteBalanceMode = 'continuous'; }
+      applyCtl();
+    });
+  }
+
+  // torch
+  const tOk = !!caps.torch; $('g-torch').hidden = !tOk; any ||= tOk;
+  $('torch').checked = false;
+
+  $('noCtl').hidden = any; $('resetCtl').hidden = !any;
+}
+$('torch').onchange = e => { ctl.torch = e.target.checked; applyCtl(); };
+$('resetCtl').onclick = () => {
+  const c = {};
+  if (hasRange('zoom')) c.zoom = caps.zoom.min;
+  if (hasRange('exposureCompensation')) c.exposureCompensation = 0;
+  if (hasMode('exposureMode', 'continuous')) c.exposureMode = 'continuous';
+  if (hasMode('focusMode', 'continuous')) c.focusMode = 'continuous';
+  if (hasMode('whiteBalanceMode', 'continuous')) c.whiteBalanceMode = 'continuous';
+  if (caps.torch) c.torch = false;
+  if (track && Object.keys(c).length) track.applyConstraints({ advanced: [c] }).catch(() => {});
+  setupImageControls();
+};
+
+/* pinch to zoom on the picture */
+(() => {
+  const stage = $('stage'), pts = new Map(); let d0 = 0, z0 = 1, tagTimer = null;
+  const dist = () => { const [a, b] = [...pts.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+  stage.addEventListener('pointerdown', e => {
+    if (e.target.closest('button, .banner, .sheet')) return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pts.size === 2 && hasRange('zoom')) { d0 = dist(); z0 = +$('zoom').value; }
+  });
+  stage.addEventListener('pointermove', e => {
+    if (!pts.has(e.pointerId)) return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pts.size === 2 && hasRange('zoom') && d0 > 0) {
+      const c = caps.zoom, z = Math.min(c.max, Math.max(c.min, z0 * dist() / d0));
+      $('zoom').value = z; $('zoomOut').textContent = fmt.zoom(z); ctl.zoom = z; applyCtl();
+      const tag = $('zoomTag'); tag.hidden = false; tag.textContent = fmt.zoom(z);
+      clearTimeout(tagTimer); tagTimer = setTimeout(() => tag.hidden = true, 1200);
+    }
+  });
+  const up = e => { pts.delete(e.pointerId); d0 = 0; };
+  stage.addEventListener('pointerup', up); stage.addEventListener('pointercancel', up);
+})();
+
+/* ============ director link: messages, on-air light, intercom ============ */
+let es = null, esOpen = false, battery = null;
+function api(to, type, data) {
+  return fetch('/api/send', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ from: myId, to, type, data: data || {} }) }).catch(() => {});
+}
+function sendStatus() { if (esOpen) api('', 'status', { live: wantLive, battery }); }
+if (navigator.getBattery) navigator.getBattery().then(b => {
+  const upd = () => { battery = Math.round(b.level * 100); sendStatus(); };
+  b.addEventListener('levelchange', upd); upd();
+}).catch(() => {});
+setInterval(sendStatus, 30000);
+
+function openEvents() {
+  if (es) es.close();
+  esOpen = false;
+  es = new EventSource('/api/events?id=' + myId + '&role=cam&cam=' + encodeURIComponent(camName()));
+  es.addEventListener('roster', e => { $('dirDot').classList.toggle('on', JSON.parse(e.data).some(c => c.role === 'director')); });
+  es.addEventListener('msg', e => handleMsg(JSON.parse(e.data)));
+  es.onopen = () => { esOpen = true; sendStatus(); };
+  es.onerror = () => { esOpen = false; };
+}
+
+/* audio: unlock once (needed on iPhones), then chimes and intercom can play */
+let audioCtx = null;
+function unlockAudio() {
+  try {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    audioCtx.resume && audioCtx.resume();
+    const a = $('intercom');
+    if (!a.srcObject) { a.srcObject = audioCtx.createMediaStreamDestination().stream; a.play().catch(() => {}); }
+  } catch {}
+}
+['pointerdown', 'keydown'].forEach(t => addEventListener(t, unlockAudio, { passive: true }));
+function chime(urgent) {
+  if (micEl.checked || !audioCtx) return;       // never make sound that the microphone could pick up
+  const beep = (t0, f) => { const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.frequency.value = f; g.gain.setValueAtTime(.0001, t0); g.gain.exponentialRampToValueAtTime(.25, t0 + .02); g.gain.exponentialRampToValueAtTime(.0001, t0 + .22);
+    o.connect(g).connect(audioCtx.destination); o.start(t0); o.stop(t0 + .25); };
+  const t = audioCtx.currentTime; beep(t, urgent ? 988 : 784); if (urgent) { beep(t + .28, 988); beep(t + .56, 988); }
+}
+
+function handleMsg(m) {
+  const d = m.data || {};
+  if (m.type === 'text' && d.text) {
+    addLog('Director', d.text, !!d.urgent);
+    showBanner(d.text, !!d.urgent, d.id);
+    navigator.vibrate && navigator.vibrate(d.urgent ? [200, 100, 200, 100, 200] : [120]);
+    chime(!!d.urgent);
+    if (!inboxVisible()) unread++;
+    renderBadges();
+  } else if (m.type === 'tally') {
+    document.body.classList.toggle('onair', !!d.on);
+    navigator.vibrate && navigator.vibrate(d.on ? [80, 60, 80] : [60]);
+  } else if (m.type === 'ptt') {
+    $('speaking').hidden = !d.on;
+  } else if (m.type === 'rtc-offer') {
+    answerIntercom(m.from.id, d.sdp);
+  }
+}
+
+function showBanner(text, urgent, msgId) {
+  const box = $('banners');
+  const el = document.createElement('div'); el.className = 'banner' + (urgent ? ' urgent' : '');
+  const from = document.createElement('div'); from.className = 'from'; from.textContent = 'Director · ' + timeNow();
+  const tx = document.createElement('div'); tx.className = 'text'; tx.textContent = text;
+  const acts = document.createElement('div'); acts.className = 'acts';
+  const close = () => el.remove();
+  [['Got it', true], ['Need a moment', false], ['Problem', false]].forEach(([label, primary]) => {
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = label; if (primary) b.className = 'primary';
+    b.onclick = () => { reply(label, msgId); close(); }; acts.appendChild(b);
+  });
+  el.append(from, tx, acts); box.prepend(el);
+  while (box.children.length > 3) box.lastChild.remove();
+  if (!urgent) setTimeout(close, 25000);
+}
+function reply(text, msgId) { api('directors', 'reply', { text, msgId, cam: camName() }); addLog('You', text, false); }
+function addLog(who, text, urgent) {
+  const li = document.createElement('li'); if (urgent) li.className = 'urgent';
+  const s = document.createElement('small'); s.textContent = who + ' · ' + timeNow();
+  li.append(s, document.createTextNode(text)); $('log').prepend(li);
+  while ($('log').children.length > 30) $('log').lastChild.remove();
+}
+['Ready', 'Need help', 'Battery low', "Can't hear you"].forEach(t => {
+  const b = document.createElement('button'); b.type = 'button'; b.textContent = t; b.onclick = () => reply(t); $('quick').appendChild(b);
+});
+$('composeForm').onsubmit = e => { e.preventDefault(); const t = $('composeText').value.trim(); if (t) { reply(t); $('composeText').value = ''; } };
+
+/* intercom: separate audio-only WebRTC link, director -> this phone. It is its own connection,
+   so it never touches the video feed. */
+let icPc = null;
+async function answerIntercom(fromId, sdp) {
+  if (!sdp) return;
+  if (icPc) { icPc.onconnectionstatechange = null; icPc.close(); }
+  const p = new RTCPeerConnection({ iceServers: [] });
+  icPc = p;
+  p.ontrack = e => {
+    const a = $('intercom');
+    a.srcObject = e.streams[0] || new MediaStream([e.track]);
+    a.play().catch(() => say('Tap the screen once to enable intercom sound.', true));
+  };
+  p.onconnectionstatechange = () => {
+    if (p !== icPc) return;
+    const s = p.connectionState;
+    $('icState').textContent = s === 'connected' ? 'Intercom: connected. Use earphones.' : s === 'connecting' ? 'Intercom: connecting…' : 'Intercom: waiting for the director.';
+  };
+  try {
+    await p.setRemoteDescription({ type: 'offer', sdp });
+    await p.setLocalDescription(await p.createAnswer());
+    await waitIce(p, 2000);
+    api(fromId, 'rtc-answer', { sdp: p.localDescription.sdp });
+  } catch (e) { console.warn('intercom', e); }
+}
+
+/* ============ wiring ============ */
+$('go').onclick = () => { unlockAudio(); wantLive ? stopLive() : goLive(); };
+$('flip').onclick = () => {
+  const opts = [...camEl.options]; if (opts.length < 2) return;
+  camEl.selectedIndex = (camEl.selectedIndex + 1) % opts.length; openCamera(camEl.value);
+};
+camEl.onchange = () => openCamera(camEl.value);
+resEl.onchange = fpsEl.onchange = () => { save(); openCamera(camEl.value); };
+rateEl.oninput = () => { $('rateOut').textContent = rateEl.value + ' Mbps'; save(); };
+rateEl.onchange = async () => {
+  const s = pc && pc.getSenders().find(x => x.track && x.track.kind === 'video'); if (!s) return;
+  const p = s.getParameters(); if (!p.encodings?.length) return;
+  p.encodings[0].maxBitrate = Math.round(+rateEl.value * 1e6);
+  try { await s.setParameters(p); } catch {}
+};
+codecEl.onchange = save;
+nameEl.onchange = () => { nameEl.value = camName(); $('camLabel').textContent = camName(); save(); openEvents(); };
+micEl.onchange = () => openCamera(camEl.value);
+document.addEventListener('visibilitychange', async () => {
+  if (document.visibilityState === 'visible' && wantLive) { try { wake = await navigator.wakeLock?.request('screen'); } catch {} }
+});
+window.addEventListener('pagehide', () => { stopTracks(); closePc(); if (es) es.close(); });
+
+if (window.Elior) {
+  $('appBox').hidden = false;
+  $('changePc').onclick = () => { try { window.Elior.changeServer(); } catch {} };
+}
+$('rateOut').textContent = rateEl.value + ' Mbps';
+openEvents();
+openCamera();
+</script>
+</body>
+</html>

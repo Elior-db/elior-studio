@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Camera receiver</title>
+<link rel="icon" href="/assets/elior.png">
+<style>
+  :root { --text: #e9ecf1; --dim: #a3abb8; --tally: #ff3b30; --wait: #e2a93b; --focus: #7fb0ff; color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: #000; color: var(--text); overflow: hidden;
+    font: 15px/1.4 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  body.clean { background: transparent; }
+  video { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: contain; background: transparent; }
+  body.cover video { object-fit: cover; }
+  .hud {
+    position: fixed; left: 0; right: 0; top: 0; display: flex; flex-wrap: wrap; gap: 10px 14px;
+    align-items: center; padding: 10px 14px; background: linear-gradient(#000c, #0000);
+    transition: opacity .2s;
+  }
+  body.hidehud .hud { opacity: 0; pointer-events: none; }
+  body.clean .hud { display: none; }
+  .tally {
+    display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px 5px 10px;
+    border-radius: 999px; background: #333; font-weight: 700;
+  }
+  .tally::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--wait); }
+  .tally.live { background: var(--tally); color: #fff; }
+  .tally.live::before { background: #fff; }
+  .stats { color: var(--dim); font-variant-numeric: tabular-nums; margin-left: auto; text-align: right; }
+  form { display: flex; gap: 6px; }
+  input, button {
+    min-height: 36px; border-radius: 8px; border: 1px solid #ffffff40; background: #000a;
+    color: var(--text); font: inherit; padding: 0 12px;
+  }
+  input { width: 9em; }
+  button { cursor: pointer; font-weight: 600; }
+  :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+</style>
+<link rel="stylesheet" href="/assets/elior.css">
+</head>
+<body>
+  <video id="v" autoplay playsinline muted></video>
+
+  <div class="hud" id="hud">
+    <span class="tally" id="tally">Waiting</span>
+    <form id="form">
+      <input id="cam" aria-label="Camera name" autocapitalize="off" autocomplete="off" spellcheck="false">
+      <button type="submit">Watch</button>
+    </form>
+    <button type="button" id="mute">Unmute</button>
+    <span class="stats" id="stats"></span>
+  </div>
+
+<script>
+/*
+  URL options
+    ?cam=cam1     which camera name to watch
+    ?ui=0         hide all controls and make the background transparent (use this in OBS)
+    ?audio=1      play audio (OBS Browser Source: also tick "Control audio via OBS")
+    ?fit=cover    fill the frame instead of fitting it
+*/
+const q = new URLSearchParams(location.search);
+const clean = q.get('ui') === '0';
+const clampName = s => (s || '').replace(/[^a-zA-Z0-9_-]/g, '');
+let cam = clampName(q.get('cam')) || 'cam1';
+
+const v = document.getElementById('v'), tally = document.getElementById('tally');
+const stats = document.getElementById('stats'), camEl = document.getElementById('cam'), muteBtn = document.getElementById('mute');
+
+if (clean) document.body.classList.add('clean');
+if (q.get('fit') === 'cover') document.body.classList.add('cover');
+camEl.value = cam;
+v.muted = q.get('audio') !== '1';
+const syncMute = () => muteBtn.textContent = v.muted ? 'Unmute' : 'Mute';
+syncMute();
+muteBtn.onclick = () => { v.muted = !v.muted; syncMute(); v.play().catch(() => {}); };
+
+let pc = null, gen = 0, timer = null, statsTimer = null, last = null;
+
+function setState(text, live) { tally.textContent = text; tally.classList.toggle('live', !!live); }
+
+function waitIce(p) {
+  return new Promise(res => {
+    if (p.iceGatheringState === 'complete') return res();
+    const done = () => { p.removeEventListener('icegatheringstatechange', check); res(); };
+    const check = () => { if (p.iceGatheringState === 'complete') done(); };
+    p.addEventListener('icegatheringstatechange', check);
+    setTimeout(done, 2000);
+  });
+}
+
+function teardown() {
+  clearInterval(statsTimer); stats.textContent = ''; last = null;
+  if (pc) { const p = pc; pc = null; p.onconnectionstatechange = null; p.ontrack = null; p.close(); }
+}
+
+function retry(my, ms) {
+  clearTimeout(timer);
+  timer = setTimeout(() => { if (my === gen) connect(); }, ms);
+}
+
+async function connect() {
+  const my = ++gen;
+  clearTimeout(timer); teardown();
+  setState('Waiting for ' + cam, false);
+  const p = new RTCPeerConnection({ iceServers: [] });   // local network only
+  pc = p;
+  p.addTransceiver('video', { direction: 'recvonly' });
+  p.addTransceiver('audio', { direction: 'recvonly' });
+
+  p.ontrack = e => {
+    // Ask the browser to hold as little video back as possible (lowest latency)
+    try { e.receiver.jitterBufferTarget = 0; } catch {}
+    try { e.receiver.playoutDelayHint = 0; } catch {}
+    if (v.srcObject !== e.streams[0]) v.srcObject = e.streams[0];
+    v.play().catch(() => {});
+  };
+  p.onconnectionstatechange = () => {
+    if (my !== gen) return;
+    const s = p.connectionState;
+    if (s === 'connected') { setState('Live · ' + cam, true); startStats(); }
+    if (s === 'disconnected') { setState('Signal lost', false); retry(my, 3000); }
+    if (s === 'failed' || s === 'closed') { setState('Reconnecting', false); retry(my, 1000); }
+  };
+
+  try {
+    await p.setLocalDescription(await p.createOffer());
+    await waitIce(p);
+    if (my !== gen) return;
+    const r = await fetch('/rtc/' + cam + '/whep', {
+      method: 'POST', headers: { 'Content-Type': 'application/sdp' }, body: p.localDescription.sdp
+    });
+    if (my !== gen) return;
+    if (r.status === 404) { teardown(); setState('Waiting for ' + cam, false); return retry(my, 1500); }
+    if (!r.ok) throw new Error('Server answered ' + r.status);
+    await p.setRemoteDescription({ type: 'answer', sdp: await r.text() });
+  } catch (e) {
+    if (my !== gen) return;
+    teardown();
+    setState(e instanceof TypeError ? 'Server not reachable' : e.message, false);
+    retry(my, 2000);
+  }
+}
+
+function startStats() {
+  clearInterval(statsTimer);
+  statsTimer = setInterval(async () => {
+    if (!pc) return;
+    const all = await pc.getStats();
+    let inb = null, rtt = null;
+    all.forEach(s => {
+      if (s.type === 'inbound-rtp' && s.kind === 'video') inb = s;
+      if (s.type === 'candidate-pair' && s.state === 'succeeded' && s.nominated) rtt = s.currentRoundTripTime;
+    });
+    if (!inb) return;
+    const now = performance.now();
+    let mbps = 0, buf = null;
+    if (last) {
+      mbps = ((inb.bytesReceived - last.bytes) * 8) / ((now - last.t) / 1000) / 1e6;
+      const n = inb.jitterBufferEmittedCount - last.n;
+      if (n > 0) buf = ((inb.jitterBufferDelay - last.d) / n) * 1000;
+    }
+    last = { bytes: inb.bytesReceived, t: now, d: inb.jitterBufferDelay || 0, n: inb.jitterBufferEmittedCount || 0 };
+    stats.textContent = [
+      inb.frameWidth ? inb.frameWidth + '×' + inb.frameHeight : '',
+      inb.framesPerSecond ? Math.round(inb.framesPerSecond) + ' fps' : '',
+      mbps.toFixed(1) + ' Mbps',
+      buf != null ? 'buffer ' + Math.round(buf) + ' ms' : '',
+      rtt != null ? 'ping ' + Math.round(rtt * 1000) + ' ms' : ''
+    ].filter(Boolean).join('  ·  ');
+  }, 1000);
+}
+
+document.getElementById('form').onsubmit = e => {
+  e.preventDefault();
+  cam = clampName(camEl.value) || 'cam1';
+  camEl.value = cam;
+  history.replaceState(null, '', '?cam=' + cam);
+  connect();
+};
+// Tap the picture (or press H) to show or hide the controls
+const toggleHud = () => document.body.classList.toggle('hidehud');
+v.addEventListener('click', toggleHud);
+addEventListener('keydown', e => { if (e.key === 'h' && e.target.tagName !== 'INPUT') toggleHud(); });
+
+connect();
+</script>
+</body>
+</html>
