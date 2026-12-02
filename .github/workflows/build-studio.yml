@@ -1,0 +1,52 @@
+name: Build ELIOR Studio (Windows)
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install tools
+        run: pip install -r requirements.txt pyinstaller
+
+      - name: Make icons from assets/logo.png
+        run: python tools/make_icons.py
+
+      - name: Download the video relay (MediaMTX)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo bluenviron/mediamtx --pattern "*windows_amd64.zip" --dir mtx
+          Expand-Archive -Path (Get-ChildItem mtx/*.zip).FullName -DestinationPath mtx/out
+          Get-ChildItem mtx/out
+
+      - name: Build the app
+        shell: pwsh
+        run: |
+          pyinstaller --noconfirm --windowed --name "ELIOR Studio" --icon assets/elior.ico `
+            --add-data "sender.html;." --add-data "receiver.html;." --add-data "director.html;." `
+            --add-data "studio.html;." --add-data "assets;assets" `
+            elior_studio.py
+
+      - name: Add the relay and zip everything
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force "dist/ELIOR Studio/mediamtx" | Out-Null
+          Copy-Item "mtx/out/*" "dist/ELIOR Studio/mediamtx/" -Recurse
+          Compress-Archive -Path "dist/ELIOR Studio" -DestinationPath ELIOR-Studio-Windows.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ELIOR-Studio-Windows
+          path: ELIOR-Studio-Windows.zip
+          if-no-files-found: error
